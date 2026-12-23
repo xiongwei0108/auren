@@ -1,0 +1,24 @@
+name: Build AUREN Android
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Create Android platform files
+        run: flutter create --platforms=android --project-name=auren .
+      - name: Resolve dependencies
+        run: flutter pub get
+      - name: Build debug APK
+        run: flutter build apk --debug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: auren-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
