@@ -1,0 +1,105 @@
+name: Unzip repository ZIP attachments
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Safely extract root-level ZIP files
+        run: |
+          python3 - <<'PY'
+          import os
+          import shutil
+          import stat
+          import subprocess
+          import tempfile
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+
+          repo = Path.cwd().resolve()
+          names = subprocess.check_output(
+              ["git", "ls-files", "-z", "--", "*.zip"]
+          ).split(b"\0")
+          archives = [Path(os.fsdecode(name)) for name in names if name]
+          archives = [p for p in archives if p.parent == Path(".") and p.suffix.lower() == ".zip"]
+          if not archives:
+              raise SystemExit("No tracked root-level ZIP files found")
+
+          for archive_path in archives:
+              destination = repo / "attachments" / archive_path.stem
+              attachments_root = repo / "attachments"
+              attachments_root.mkdir(exist_ok=True)
+              if attachments_root.is_symlink():
+                  raise ValueError("Refusing to write through an attachments symlink")
+              if destination.is_symlink() or not destination.resolve().is_relative_to(attachments_root.resolve()):
+                  raise ValueError(f"Unsafe extraction destination: {destination}")
+
+              with tempfile.TemporaryDirectory(dir=attachments_root) as temp_dir:
+                  staging = Path(temp_dir) / "contents"
+                  staging.mkdir()
+                  with ZipFile(archive_path) as archive:
+                      entries = archive.infolist()
+                      seen = set()
+                      for entry in entries:
+                          name = entry.filename
+                          if not name or "\\" in name or name.startswith("/") or "\0" in name:
+                              raise ValueError(f"Unsafe ZIP entry: {name!r}")
+                          parts = name.rstrip("/").split("/")
+                          if any(part in ("", ".", "..") for part in parts) or ":" in parts[0]:
+                              raise ValueError(f"Unsafe ZIP entry: {name!r}")
+                          relative = PurePosixPath(*parts)
+                          output = (staging / relative).resolve()
+                          if not output.is_relative_to(staging.resolve()):
+                              raise ValueError(f"ZIP entry escapes destination: {name!r}")
+                          if relative in seen:
+                              raise ValueError(f"Duplicate ZIP entry: {name!r}")
+                          seen.add(relative)
+                          kind = stat.S_IFMT(entry.external_attr >> 16)
+                          if kind not in (0, stat.S_IFREG, stat.S_IFDIR):
+                              raise ValueError(f"Unsupported ZIP entry type: {name!r}")
+
+                      for entry in entries:
+                          relative = PurePosixPath(*entry.filename.rstrip("/").split("/"))
+                          output = staging / relative
+                          if entry.is_dir():
+                              output.mkdir(parents=True, exist_ok=True)
+                          else:
+                              output.parent.mkdir(parents=True, exist_ok=True)
+                              with archive.open(entry) as source, output.open("xb") as target:
+                                  shutil.copyfileobj(source, target)
+                              mode = stat.S_IMODE(entry.external_attr >> 16) & 0o777
+                              if mode:
+                                  output.chmod(mode)
+
+                  backup = Path(temp_dir) / "previous"
+                  if destination.exists():
+                      destination.replace(backup)
+                  try:
+                      staging.replace(destination)
+                  except Exception:
+                      if backup.exists():
+                          backup.replace(destination)
+                      raise
+                  print(f"Extracted {archive_path} to {destination.relative_to(repo)}")
+          PY
+      - name: Commit extracted files
+        run: |
+          git add -- attachments/
+          if git diff --cached --quiet; then
+            echo "No extracted-file changes to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Extract ZIP attachments"
+          git push
