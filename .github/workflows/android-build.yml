@@ -1,0 +1,38 @@
+
+name: Build AUREN Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: attachments/AUREN_GLOBAL_ANDROID_MVP_0.5/AUREN_GLOBAL_ANDROID_MVP_0.5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Generate Android files
+        run: flutter create --platforms=android --project-name=auren .
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build APK
+        run: flutter build apk --debug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AUREN-Android-APK
+          path: attachments/AUREN_GLOBAL_ANDROID_MVP_0.5/AUREN_GLOBAL_ANDROID_MVP_0.5/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+
