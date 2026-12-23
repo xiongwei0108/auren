@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: attachments/AUREN_GLOBAL_ANDROID_MVP_0.5/AUREN_GLOBAL_ANDROID_MVP_0.5
+        working-directory: AUREN_GLOBAL_ANDROID_MVP_0.5
     steps:
       - uses: actions/checkout@v4
 
@@ -33,6 +33,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AUREN-Android-APK
-          path: attachments/AUREN_GLOBAL_ANDROID_MVP_0.5/AUREN_GLOBAL_ANDROID_MVP_0.5/build/app/outputs/flutter-apk/app-debug.apk
+          path: AUREN_GLOBAL_ANDROID_MVP_0.5/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
 
